@@ -805,12 +805,11 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
                 for (u32 cb = 0; cb < stage_writes.target_swizzles.size(); ++cb) {
                     const auto& col_buf = regs.color_buffers[cb];
                     const auto swizzle = col_buf ? col_buf.Swizzle() : AmdGpu::CompMapping{};
-                    AmdGpu::CompMapping order;
+                    AmdGpu::CompMapping order{};
                     for (u32 i = 0; i < 4; ++i) {
-                        order.array[i] = static_cast<AmdGpu::CompSwizzle>(
-                            u32(AmdGpu::CompSwizzle::Red) + swizzle.Map(i));
+                        order.Set(i, AmdGpu::Channel(swizzle.Map(i)));
                     }
-                    stage_writes.target_swizzles[cb] = Shader::EncodeImageSwizzle(order) & 0xfff;
+                    stage_writes.target_swizzles[cb] = Shader::EncodeSwizzle(order, false);
                 }
             }
             if (stage->sw_stage == Shader::SwStage::Vertex && !pipeline->IsCompute() &&
@@ -1383,7 +1382,7 @@ void Rasterizer::PrepareTextures(const Shader::Info& stage, Shader::Backend::Bin
         if (runtime_swizzles && image_desc.is_written) {
             // Storage image shaders read the swizzle from the stage's table.
             heap_stages.back().image_swizzles[image_idx] =
-                Shader::EncodeImageSwizzle(tsharp.DstSelect());
+                Shader::EncodeImageSwizzle(tsharp);
         }
         const auto data_fmt = tsharp.GetDataFmt();
         const auto num_fmt = tsharp.GetNumberFmt();

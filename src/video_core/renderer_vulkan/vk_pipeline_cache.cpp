@@ -24,9 +24,11 @@
 #include "shader_recompiler/recompiler.h"
 #include "shader_recompiler/runtime_info.h"
 #include "video_core/amdgpu/liverpool.h"
+#include "video_core/amdgpu/pixel_format.h"
 #include "video_core/cache_storage.h"
 #include "video_core/perf_stats.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
+#include "video_core/renderer_vulkan/vk_graphics_pipeline.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
 #include "video_core/renderer_vulkan/vk_resource_heaps.h"
@@ -56,7 +58,7 @@ const Shader::RuntimeInfo& PipelineCache::BuildRuntimeInfo(HwStage stage, SwStag
     auto& info = runtime_infos[u32(l_stage)];
     FillRuntimeInfo(host, info, stage, l_stage, liverpool->regs,
                     stage == HwStage::Compute ? &liverpool->GetCsRegs() : nullptr,
-                    graphics_key.color_buffers, draw_indirect_params,
+                    color_buffers, draw_indirect_params,
                     infos[u32(SwStage::TessellationControl)]);
     if (stage == HwStage::Geometry) {
         DumpShader(info.hw.gs.vs_copy, info.hw.gs.vs_copy_hash, Shader::HwStage::Vertex, 0,
@@ -729,7 +731,23 @@ bool PipelineCache::RefreshGraphicsKey() {
         regs.color_control.mode == AmdGpu::ColorControl::OperationMode::Disable;
 
     // First pass to fill render target information needed by shader recompiler
-    FillColorBuffers(regs, key.color_buffers);
+    FillColorBuffers(profile, regs, color_buffers);
+    for (s32 cb = 0; cb < AmdGpu::NUM_COLOR_BUFFERS && !skip_cb_binding; ++cb) {
+        const auto& col_buf = regs.color_buffers[cb];
+        if (!col_buf ||
+            !(regs.color_target_mask.GetMask(cb) & regs.color_shader_mask.GetMask(cb))) {
+            // No attachment bound or writing to it is disabled.
+            continue;
+        }
+
+        // Fill color target information
+        key.color_buffers[cb] = ColorBuffer{
+            .data_format = u16(col_buf.GetDataFmt()),
+            .num_format = u16(col_buf.GetNumberFmt()),
+            .blend_self_scale =
+                !col_buf.info.blend_bypass && regs.blend_control[cb].NeedsSelfScale(),
+        };
+    }
 
     // Compile and bind shader stages
     if (!RefreshGraphicsStages()) {
@@ -747,7 +765,7 @@ bool PipelineCache::RefreshGraphicsKey() {
             continue;
         }
         if ((key.mrt_mask & (1u << cb)) == 0) {
-            std::memset(&key.color_buffers[cb], 0, sizeof(Shader::PsColorBuffer));
+            key.color_buffers[cb] = {};
             continue;
         }
 
@@ -757,8 +775,7 @@ bool PipelineCache::RefreshGraphicsKey() {
         }
 
         // Apply swizzle to target mask
-        key.write_masks[cb] =
-            vk::ColorComponentFlags{key.color_buffers[cb].swizzle.ApplyMask(target_mask)};
+        key.write_masks[cb] = vk::ColorComponentFlags{col_buf.Swizzle().ApplyMask(target_mask)};
 
         // Fill color samples
         const u8 prev_color_samples = std::exchange(color_samples, col_buf.NumSamples());

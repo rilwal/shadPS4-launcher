@@ -43,6 +43,25 @@ struct RuntimeBufferFormat {
 };
 static_assert(sizeof(RuntimeBufferFormat) == 16);
 
+/// Four destination selects in 3 bits each, encoded like CompSwizzle, for ApplyRuntimeSwizzle.
+/// One becomes RawOne for integer formats, as ApplySwizzle does with is_integer.
+inline u32 EncodeSwizzle(const AmdGpu::CompMapping& swizzle, bool is_integer) {
+    u32 value = 0;
+    for (u32 i = 0; i < 4; ++i) {
+        auto select = swizzle.Get(i);
+        if (is_integer && select == AmdGpu::CompSwizzle::One) {
+            select = AmdGpu::CompSwizzle::RawOne;
+        }
+        value |= (static_cast<u32>(select) & 7) << (i * 3);
+    }
+    return value;
+}
+
+/// A formatted load's swizzle for the stage table.
+inline u32 EncodeLoadSwizzle(const AmdGpu::Buffer& buffer) {
+    return EncodeSwizzle(buffer.LoadSwizzle(), AmdGpu::IsInteger(buffer.GetNumberFmt()));
+}
+
 namespace Detail {
 /// DescribeRuntimeBufferFormat worked out from the sharp's fields.
 inline std::optional<RuntimeBufferFormat> DescribeRuntimeBufferFormatSlow(
@@ -152,12 +171,8 @@ inline std::optional<RuntimeBufferFormat> DescribeRuntimeBufferFormatSlow(
         format.widths |= u32(widths[i]) << (i * 8);
         offset += widths[i];
     }
-    const auto dst_select = buffer.DstSelect();
-    format.kind_swizzle = static_cast<u32>(kind);
-    for (u32 i = 0; i < 4; ++i) {
-        format.kind_swizzle |= (static_cast<u32>(dst_select.array[i]) & 7)
-                               << (RuntimeBufferFormat::SwizzleShift + i * 3);
-    }
+    format.kind_swizzle =
+        static_cast<u32>(kind) | EncodeLoadSwizzle(buffer) << RuntimeBufferFormat::SwizzleShift;
     return format;
 }
 
@@ -223,11 +238,7 @@ inline std::optional<RuntimeBufferFormat> DescribeRuntimeBufferFormat(
     }
     RuntimeBufferFormat format = entry.format;
     if (!entry.null) {
-        const auto dst_select = buffer.DstSelect();
-        for (u32 i = 0; i < 4; ++i) {
-            format.kind_swizzle |= (static_cast<u32>(dst_select.array[i]) & 7)
-                                   << (RuntimeBufferFormat::SwizzleShift + i * 3);
-        }
+        format.kind_swizzle |= EncodeLoadSwizzle(buffer) << RuntimeBufferFormat::SwizzleShift;
     }
     return format;
 }
@@ -324,15 +335,20 @@ inline RuntimeVertexFormat DescribeRuntimeVertexFormat(const AmdGpu::Buffer& buf
     const auto constant = [&](u32 i, Constant c) {
         out.Set(i, 0, static_cast<u32>(c), 0, false, Mode::Raw, 0.f);
     };
-    const auto select = buffer.DstSelect();
+    const bool is_integer = AmdGpu::IsInteger(buffer.GetNumberFmt());
+    const auto select = buffer.LoadSwizzle();
     for (u32 i = 0; i < 4; ++i) {
-        const auto sel = select.array[i];
-        if (sel == AmdGpu::CompSwizzle::Zero) {
+        const auto sel = select.Get(i);
+        if (sel == AmdGpu::CompSwizzle::Zero || sel == AmdGpu::CompSwizzle::Reserved3) {
             constant(i, Constant::Zero);
             continue;
         }
         if (sel == AmdGpu::CompSwizzle::One) {
-            constant(i, Constant::One);
+            constant(i, is_integer ? Constant::IntegerOne : Constant::One);
+            continue;
+        }
+        if (sel == AmdGpu::CompSwizzle::RawOne) {
+            constant(i, Constant::IntegerOne);
             continue;
         }
         const u32 c = static_cast<u32>(sel) - static_cast<u32>(AmdGpu::CompSwizzle::Red);
@@ -372,18 +388,15 @@ inline RuntimeVertexFormat DescribeRuntimeVertexFormat(const AmdGpu::Buffer& buf
     return out;
 }
 
-/// A storage image's swizzle for the stage table: the destination select of x, y, z and w in
-/// 3 bits each, then its inverse for stores the same way from bit 12.
-inline u32 EncodeImageSwizzle(const AmdGpu::CompMapping& swizzle) {
-    u32 value = 0;
-    const auto inverse = swizzle.Inverse();
-    for (u32 i = 0; i < 4; ++i) {
-        value |= (static_cast<u32>(swizzle.array[i]) & 7) << (i * 3);
-        value |= (static_cast<u32>(inverse.array[i]) & 7) << (12 + i * 3);
-    }
-    return value;
+static constexpr u32 ImageSwizzleStoreShift = 12;
+
+/// A storage image's swizzles for the stage table: the load swizzle, then the store swizzle
+/// from bit 12 (see EncodeSwizzle).
+inline u32 EncodeImageSwizzle(const AmdGpu::Image& image) {
+    const bool is_integer = AmdGpu::IsInteger(image.GetNumberFmt());
+    return EncodeSwizzle(image.LoadSwizzle(), is_integer) |
+           EncodeSwizzle(image.StoreSwizzle(), is_integer) << ImageSwizzleStoreShift;
 }
-static constexpr u32 ImageSwizzleInverseShift = 12;
 
 /// Whether a buffer's formatted loads read its format at run time. The specialisation and the
 /// translation both decide with this, so they always agree. Buffers with formatted stores
