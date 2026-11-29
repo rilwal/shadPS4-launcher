@@ -172,7 +172,7 @@ inline std::optional<RuntimeBufferFormat> DescribeRuntimeBufferFormatSlow(
         offset += widths[i];
     }
     format.kind_swizzle =
-        static_cast<u32>(kind) | EncodeLoadSwizzle(buffer) << RuntimeBufferFormat::SwizzleShift;
+        static_cast<u32>(kind) | (EncodeLoadSwizzle(buffer) << RuntimeBufferFormat::SwizzleShift);
     return format;
 }
 
@@ -395,7 +395,7 @@ static constexpr u32 ImageSwizzleStoreShift = 12;
 inline u32 EncodeImageSwizzle(const AmdGpu::Image& image) {
     const bool is_integer = AmdGpu::IsInteger(image.GetNumberFmt());
     return EncodeSwizzle(image.LoadSwizzle(), is_integer) |
-           EncodeSwizzle(image.StoreSwizzle(), is_integer) << ImageSwizzleStoreShift;
+           (EncodeSwizzle(image.StoreSwizzle(), is_integer) << ImageSwizzleStoreShift);
 }
 
 /// Whether a buffer's formatted loads read its format at run time. The specialisation and the

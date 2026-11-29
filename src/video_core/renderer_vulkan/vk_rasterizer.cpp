@@ -1381,8 +1381,7 @@ void Rasterizer::PrepareTextures(const Shader::Info& stage, Shader::Backend::Bin
         const auto tsharp = image_desc.GetSharp(stage);
         if (runtime_swizzles && image_desc.is_written) {
             // Storage image shaders read the swizzle from the stage's table.
-            heap_stages.back().image_swizzles[image_idx] =
-                Shader::EncodeImageSwizzle(tsharp);
+            heap_stages.back().image_swizzles[image_idx] = Shader::EncodeImageSwizzle(tsharp);
         }
         const auto data_fmt = tsharp.GetDataFmt();
         const auto num_fmt = tsharp.GetNumberFmt();

@@ -57,9 +57,8 @@ constexpr static std::array DescriptorHeapSizes = {
 const Shader::RuntimeInfo& PipelineCache::BuildRuntimeInfo(HwStage stage, SwStage l_stage) {
     auto& info = runtime_infos[u32(l_stage)];
     FillRuntimeInfo(host, info, stage, l_stage, liverpool->regs,
-                    stage == HwStage::Compute ? &liverpool->GetCsRegs() : nullptr,
-                    color_buffers, draw_indirect_params,
-                    infos[u32(SwStage::TessellationControl)]);
+                    stage == HwStage::Compute ? &liverpool->GetCsRegs() : nullptr, color_buffers,
+                    draw_indirect_params, infos[u32(SwStage::TessellationControl)]);
     if (stage == HwStage::Geometry) {
         DumpShader(info.hw.gs.vs_copy, info.hw.gs.vs_copy_hash, Shader::HwStage::Vertex, 0,
                    "copy.bin");

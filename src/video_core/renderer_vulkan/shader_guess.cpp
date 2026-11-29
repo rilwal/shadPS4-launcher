@@ -581,7 +581,8 @@ void FillColorBuffers(const Shader::Profile& profile, const AmdGpu::Regs& regs,
             .num_class = u16(AmdGpu::GetNumberClass(num_format)),
             .num_conversion = u16(col_buf.GetNumberConversion()),
             .export_format = u16(regs.color_export_format.GetFormat(cb)),
-            .blend_self_scale = !col_buf.info.blend_bypass && regs.blend_control[cb].NeedsSelfScale(),
+            .blend_self_scale =
+                !col_buf.info.blend_bypass && regs.blend_control[cb].NeedsSelfScale(),
             .needs_unorm_fixup = needs_unorm_fixup,
         };
     }

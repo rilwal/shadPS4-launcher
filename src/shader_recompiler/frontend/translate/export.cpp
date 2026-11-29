@@ -187,9 +187,9 @@ void Translator::ExportRenderTarget(const GcnInst& inst) {
             ir, ir.CompositeConstruct(filled[0], filled[1], filled[2], filled[3]),
             ir.TargetSwizzle(ir.Imm32(color_buffer_idx)), 0);
         for (u32 i = 0; i < 4; ++i) {
-            auto converted = ApplyWriteNumberConversion(
-                ir, IR::F32{ir.CompositeExtract(swizzled, i)},
-                AmdGpu::NumberConversion(color_buffer.num_conversion));
+            auto converted =
+                ApplyWriteNumberConversion(ir, IR::F32{ir.CompositeExtract(swizzled, i)},
+                                           AmdGpu::NumberConversion(color_buffer.num_conversion));
             if (color_buffer.needs_unorm_fixup) {
                 converted = ir.FPSub(converted, ir.Imm32(1.f / 127500.f));
             }
