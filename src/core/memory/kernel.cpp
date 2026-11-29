@@ -156,19 +156,35 @@ bool MemoryManager::WriteBackingPages(VAddr address, const void* data, u64 size)
 std::vector<std::pair<VAddr, u64>> MemoryManager::MappedRanges() {
     std::shared_lock lk{vm_map.lock};
     std::vector<std::pair<VAddr, u64>> ranges;
+    const auto add = [&ranges](VAddr start, u64 size) {
+        if (!ranges.empty() && ranges.back().first + ranges.back().second == start) {
+            ranges.back().second += size;
+        } else {
+            ranges.emplace_back(start, size);
+        }
+    };
     const auto& tree = vm_map.GetTree();
     for (auto it = tree.begin(); it != tree.end(); ++it) {
         const auto& entry = *it;
-        // Reserved (void) ranges have no object. Blockpool ranges are mostly uncommitted
-        // reservations, as PoolReserved areas were before the memory manager rewrite.
-        if (!entry.object || entry.IsBlockpool()) {
+        // Reserved (void) ranges have no object.
+        if (!entry.object) {
             continue;
         }
-        if (!ranges.empty() && ranges.back().first + ranges.back().second == entry.start) {
-            ranges.back().second += entry.Size();
-        } else {
-            ranges.emplace_back(entry.start, entry.Size());
+        if (entry.IsBlockpool()) {
+            // A pool reservation stays one entry, and committing marks its blocks valid
+            // (indexed from the entry's start, as Blockpool::Map does). Only those are mapped.
+            // PoolMap changes them under the shared lock, so this is a snapshot, which the
+            // scanner's reads tolerate.
+            const auto& blocks = entry.object->blockpool.blocks;
+            const u64 num_blocks = std::min<u64>(Blockpool::ToBlocks(entry.Size()), blocks.size());
+            for (u64 b = 0; b < num_blocks; ++b) {
+                if (blocks[b].valid) {
+                    add(entry.start + Blockpool::ToBytes(b), Blockpool::BLOCK_SIZE);
+                }
+            }
+            continue;
         }
+        add(entry.start, entry.Size());
     }
     return ranges;
 }
