@@ -172,23 +172,23 @@ struct StageSpecialization {
                 }
             });
         const bool runtime_swizzles = profile_.runtime_storage_swizzles;
-        ForEachSharp(
-            binding, images, info->images, [&](auto& spec, const auto& desc, AmdGpu::Image sharp) {
-                spec.type = sharp.GetViewType(desc.is_array);
-                spec.is_integer = AmdGpu::IsInteger(sharp.GetNumberFmt());
-                spec.is_storage = desc.is_written;
-                if (spec.is_storage) {
-                    // With runtime swizzles the shader reads them from the table.
-                    if (!runtime_swizzles) {
-                        spec.data_format = AmdGpu::DataFormat(sharp.data_format);
-                        spec.dst_sel = sharp.DstSelect();
-                    }
-                } else {
-                    spec.is_srgb = sharp.GetNumberFmt() == AmdGpu::NumberFormat::Srgb;
-                }
-                spec.num_conversion = sharp.GetNumberConversion();
-                spec.num_bindings = desc.NumBindings(*info);
-            });
+        ForEachSharp(binding, images, info->images,
+                     [&](auto& spec, const auto& desc, AmdGpu::Image sharp) {
+                         spec.type = sharp.GetViewType(desc.is_array);
+                         spec.is_integer = AmdGpu::IsInteger(sharp.GetNumberFmt());
+                         spec.is_storage = desc.is_written;
+                         if (spec.is_storage) {
+                             // With runtime swizzles the shader reads them from the table.
+                             if (!runtime_swizzles) {
+                                 spec.data_format = AmdGpu::DataFormat(sharp.data_format);
+                                 spec.dst_sel = sharp.DstSelect();
+                             }
+                         } else {
+                             spec.is_srgb = sharp.GetNumberFmt() == AmdGpu::NumberFormat::Srgb;
+                         }
+                         spec.num_conversion = sharp.GetNumberConversion();
+                         spec.num_bindings = desc.NumBindings(*info);
+                     });
         ForEachSharp(binding, fmasks, info->fmasks,
                      [](auto& spec, const auto& desc, AmdGpu::Image sharp) {
                          spec.width = sharp.width;
