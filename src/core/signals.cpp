@@ -326,7 +326,7 @@ void SignalHandler(int sig, siginfo_t* info, void* raw_context) {
         // guest has suspended this thread (posix_pthread_suspend_user_context_np)
         const auto should_sleep = [thread] {
             return g_guest_sleep.load(std::memory_order_acquire) ||
-                   (thread && thread->suspend_requested.load(std::memory_order_acquire));
+                   (thread && thread->SuspendRequested().load(std::memory_order_acquire));
         };
         // A wake that came before the sleep was taken: nothing to do
         if (!should_sleep()) {
@@ -334,8 +334,8 @@ void SignalHandler(int sig, siginfo_t* info, void* raw_context) {
         }
         t_sleeping = true;
         if (thread) {
-            thread->suspended_context = context.uc_mcontext;
-            thread->is_suspended_in_signal = true;
+            thread->SuspendedContext() = context.uc_mcontext;
+            thread->IsSuspendedInSignal() = true;
         }
         // Sleep until woken while no longer meant to sleep. SIGSLEEP is blocked in here, and
         // sigsuspend unblocks it and waits in one step, so a wake sent after the check is
@@ -347,7 +347,7 @@ void SignalHandler(int sig, siginfo_t* info, void* raw_context) {
             sigsuspend(&wait_mask);
         }
         if (thread) {
-            thread->is_suspended_in_signal = false;
+            thread->IsSuspendedInSignal() = false;
         }
         t_sleeping = false;
         break;
