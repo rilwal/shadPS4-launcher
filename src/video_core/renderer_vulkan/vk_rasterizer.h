@@ -8,7 +8,7 @@
 
 #include "common/ab_switch.h"
 #include "common/recursive_lock.h"
-#include "common/shared_first_mutex.h"
+#include "common/sx_lock.h"
 #include "common/unique_function.h"
 #include "shader_recompiler/runtime_buffer_format.h"
 #include "video_core/buffer_cache/buffer_cache.h"
@@ -105,6 +105,7 @@ public:
     bool IsMapped(VAddr addr, u64 size);
     /// Whether any byte of the range is mapped.
     bool IsAnyMapped(VAddr addr, u64 size);
+    u64 MappedSize(VAddr addr, u64 size);
     void MapMemory(VAddr addr, u64 size);
     void RegisterMemory(VAddr addr, u64 size);
     void UnmapMemory(VAddr addr, u64 size);
@@ -260,7 +261,7 @@ private:
     AmdGpu::Liverpool* liverpool;
     Core::MemoryManager* memory;
     boost::icl::interval_set<VAddr> mapped_ranges;
-    Common::SharedFirstMutex mapped_ranges_mutex;
+    Common::SxLock mapped_ranges_mutex;
     PipelineCache pipeline_cache;
     const bool host_markers_enabled;
     const bool guest_markers_enabled;
