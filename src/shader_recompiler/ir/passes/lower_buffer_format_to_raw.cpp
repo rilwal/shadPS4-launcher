@@ -15,7 +15,8 @@ namespace Shader::Optimization {
 struct FormatInfo {
     AmdGpu::DataFormat data_format;
     AmdGpu::NumberFormat num_format;
-    AmdGpu::CompMapping swizzle;
+    AmdGpu::CompMapping load_swizzle;
+    AmdGpu::CompMapping store_swizzle;
     AmdGpu::NumberConversion num_conversion;
     u32 num_components;
 };
@@ -104,7 +105,9 @@ static IR::Value LoadBufferFormat(IR::IREmitter& ir, const IR::Value handle, con
             components.push_back(ir.Imm32(0.f));
         }
     }
-    const auto swizzled = ApplySwizzle(ir, ir.CompositeConstruct(components), format_info.swizzle);
+    const bool is_integer = AmdGpu::IsInteger(format_info.num_format);
+    const auto swizzled =
+        ApplySwizzle(ir, ir.CompositeConstruct(components), format_info.load_swizzle, is_integer);
     return swizzled;
 }
 
@@ -134,7 +137,6 @@ static IR::Value LoadRuntimeBufferFormat(IR::IREmitter& ir, const IR::Value hand
         IR::U32{ir.CompositeExtract(raw, 2)}, IR::U32{ir.CompositeExtract(raw, 3)}};
 
     const IR::F32 zero = ir.Imm32(0.f);
-    const IR::F32 one = ir.Imm32(1.f);
     std::array<IR::F32, 4> components;
     for (u32 i = 0; i < 4; ++i) {
         const IR::U32 width{ir.BitFieldExtract(widths, ir.Imm32(i * 8), ir.Imm32(8u))};
@@ -175,28 +177,17 @@ static IR::Value LoadRuntimeBufferFormat(IR::IREmitter& ir, const IR::Value hand
         components[i] = IR::F32{ir.Select(ir.IEqual(width, ir.Imm32(0u)), zero, value)};
     }
 
-    std::array<IR::Value, 4> swizzled;
-    for (u32 i = 0; i < 4; ++i) {
-        const IR::U32 select{ir.BitFieldExtract(
-            kind_swizzle, ir.Imm32(RuntimeBufferFormat::SwizzleShift + i * 3), ir.Imm32(3u))};
-        const auto is = [&](AmdGpu::CompSwizzle c) {
-            return ir.IEqual(select, ir.Imm32(static_cast<u32>(c)));
-        };
-        IR::Value value = ir.Select(is(AmdGpu::CompSwizzle::One), one, zero);
-        value = ir.Select(is(AmdGpu::CompSwizzle::Red), components[0], value);
-        value = ir.Select(is(AmdGpu::CompSwizzle::Green), components[1], value);
-        value = ir.Select(is(AmdGpu::CompSwizzle::Blue), components[2], value);
-        value = ir.Select(is(AmdGpu::CompSwizzle::Alpha), components[3], value);
-        swizzled[i] = value;
-    }
-    return ir.CompositeConstruct(swizzled[0], swizzled[1], swizzled[2], swizzled[3]);
+    return ApplyRuntimeSwizzle(
+        ir, ir.CompositeConstruct(components[0], components[1], components[2], components[3]),
+        kind_swizzle, RuntimeBufferFormat::SwizzleShift);
 }
 
 static void StoreBufferFormat(IR::IREmitter& ir, const IR::Value handle, const IR::U32 address,
                               const IR::Value& value, const IR::BufferInstInfo info,
                               const FormatInfo& format_info) {
     // Extract actual number of components and apply additional modifications.
-    const auto swizzled = ApplySwizzle(ir, value, format_info.swizzle.Inverse());
+    const bool is_integer = AmdGpu::IsInteger(format_info.num_format);
+    const auto swizzled = ApplySwizzle(ir, value, format_info.store_swizzle, is_integer);
     boost::container::static_vector<IR::Value, 4> components;
     for (u32 i = 0; i < format_info.num_components; i++) {
         const auto component = IR::F32{ir.CompositeExtract(swizzled, i)};
@@ -296,9 +287,13 @@ static void LowerBufferFormatInst(IR::Block& block, IR::Inst& inst, Info& info,
         .num_format = is_inst_typed
                           ? AmdGpu::RemapNumberFormat(flags.inst_num_fmt.Value(), data_format)
                           : buffer.GetNumberFmt(),
-        .swizzle = is_inst_typed
-                       ? AmdGpu::RemapSwizzle(flags.inst_data_fmt.Value(), AmdGpu::IdentityMapping)
-                       : buffer.DstSelect(),
+        // Typed instructions keep the components in order, only the host channel order applies.
+        .load_swizzle = is_inst_typed ? AmdGpu::RemapLoadSwizzle(flags.inst_data_fmt.Value(),
+                                                                 AmdGpu::IdentityMapping)
+                                      : buffer.LoadSwizzle(),
+        .store_swizzle = is_inst_typed ? AmdGpu::RemapStoreSwizzle(flags.inst_data_fmt.Value(),
+                                                                   AmdGpu::IdentityMapping)
+                                       : buffer.StoreSwizzle(flags.format_x_op),
         .num_conversion = is_inst_typed ? AmdGpu::MapNumberConversion(flags.inst_num_fmt.Value(),
                                                                       flags.inst_data_fmt.Value())
                                         : buffer.GetNumberConversion(),

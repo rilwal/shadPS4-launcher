@@ -24,7 +24,7 @@
 #include "core/libraries/ime/ime_kb_layout.h"
 #include "core/libraries/ime/ime_ui_shared.h"
 #include "core/libraries/pad/pad.h"
-#include "core/memory.h"
+#include "core/memory/kernel.h"
 #include "core/tls.h"
 #include "imgui/imgui_std.h"
 #include "imgui/renderer/imgui_core.h"
@@ -791,8 +791,7 @@ bool ImeDialogUi::LauncherKeyboard() {
     // whenever it changes (an edit, or the game's filter after one), and after every edit, which
     // the launcher waits to hear back about even when it changed nothing
     const std::string_view now = state->current_text.to_view();
-    const u32 cursor =
-        Launcher::Osk::CharactersAtUtf16(now, static_cast<u32>(state->caret_index));
+    const u32 cursor = Launcher::Osk::CharactersAtUtf16(now, static_cast<u32>(state->caret_index));
     if (now != launcher_osk_text || cursor != launcher_osk_cursor ||
         launcher_osk_seq != launcher_osk_sent_seq) {
         launcher_osk_text = now;

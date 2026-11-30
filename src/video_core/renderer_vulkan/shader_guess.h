@@ -67,11 +67,13 @@ void FillRuntimeInfo(const ShaderHost& host, Shader::RuntimeInfo& info, Shader::
                      const AmdGpu::ComputeProgram* cs_regs, const ColorBuffers& color_buffers,
                      const DrawIndirectParams& indirect, const Shader::Info* hull_info);
 /// The render targets as the shader recompiler sees them, before draws mask them.
-void FillColorBuffers(const AmdGpu::Regs& regs, ColorBuffers& color_buffers);
+void FillColorBuffers(const Shader::Profile& profile, const AmdGpu::Regs& regs,
+                      ColorBuffers& color_buffers);
 /// A render target as the fragment shader is specialized on it.
 Shader::PsColorBuffer ShaderColorBuffer(const Shader::Profile& profile,
                                         const Shader::PsColorBuffer& target);
-Shader::PsColorBuffer UnboundTarget(AmdGpu::ShaderExportFormat export_format);
+Shader::PsColorBuffer UnboundTarget(const Shader::Profile& profile,
+                                    AmdGpu::ShaderExportFormat export_format);
 u32 MapOutputs(std::span<Shader::OutputMap, 3> outputs, const AmdGpu::VsOutputControl& ctl);
 
 std::vector<std::string> SpecDifferences(const Shader::StageSpecialization& a,
