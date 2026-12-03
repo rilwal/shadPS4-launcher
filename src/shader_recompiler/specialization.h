@@ -12,15 +12,17 @@
 #include "shader_recompiler/info.h"
 #include "shader_recompiler/profile.h"
 #include "shader_recompiler/runtime_buffer_format.h"
+#include "video_core/amdgpu/pixel_format.h"
 
 namespace Shader {
 
 struct VsAttribSpecialization {
     u32 divisor{};
     AmdGpu::NumberClass num_class{};
-    AmdGpu::CompMapping dst_select{};
-    /// The format is read at run time (see UsesRuntimeVertexFormat), and so are the class and
-    /// the select.
+    AmdGpu::DataFormat data_format{};
+    AmdGpu::CompMapping dst_sel{};
+    /// The format is read at run time (see UsesRuntimeVertexFormat), and so are the class,
+    /// the data format and the select.
     bool runtime_format{};
 
     bool operator==(const VsAttribSpecialization&) const = default;
@@ -36,7 +38,7 @@ struct BufferSpecialization {
     u32 element_size : 2;
     /// Formatted loads read the format at run time, so it isn't part of the specialisation.
     u32 runtime_format : 1;
-    AmdGpu::CompMapping dst_select{};
+    AmdGpu::CompMapping dst_sel{};
     AmdGpu::NumberConversion num_conversion{};
 
     bool operator==(const BufferSpecialization& other) const {
@@ -44,7 +46,7 @@ struct BufferSpecialization {
                swizzle_enable == other.swizzle_enable && runtime_format == other.runtime_format &&
                (!is_formatted || runtime_format ||
                 (data_format == other.data_format && num_format == other.num_format &&
-                 dst_select == other.dst_select && num_conversion == other.num_conversion)) &&
+                 dst_sel == other.dst_sel && num_conversion == other.num_conversion)) &&
                (!swizzle_enable ||
                 (index_stride == other.index_stride && element_size == other.element_size));
     }
@@ -55,7 +57,8 @@ struct ImageSpecialization {
     bool is_integer = false;
     bool is_storage = false;
     bool is_srgb = false;
-    AmdGpu::CompMapping dst_select{};
+    AmdGpu::DataFormat data_format{};
+    AmdGpu::CompMapping dst_sel{};
     AmdGpu::NumberConversion num_conversion{};
     // FIXME any pipeline cache changes needed?
     u32 num_bindings = 0;
@@ -141,7 +144,8 @@ struct StageSpecialization {
                              spec.runtime_format = UsesRuntimeVertexFormat(runtime_vertex, sharp);
                              if (!spec.runtime_format) {
                                  spec.num_class = AmdGpu::GetNumberClass(sharp.GetNumberFmt());
-                                 spec.dst_select = sharp.DstSelect();
+                                 spec.data_format = AmdGpu::DataFormat(sharp.data_format);
+                                 spec.dst_sel = sharp.DstSelect();
                              }
                          });
         }
@@ -157,9 +161,9 @@ struct StageSpecialization {
                 spec.swizzle_enable = sharp.swizzle_enable;
                 spec.runtime_format = UsesRuntimeBufferFormat(runtime_formats, desc, sharp);
                 if (spec.is_formatted && !spec.runtime_format) {
-                    spec.data_format = static_cast<u32>(sharp.GetDataFmt());
+                    spec.data_format = sharp.data_format;
                     spec.num_format = static_cast<u32>(sharp.GetNumberFmt());
-                    spec.dst_select = sharp.DstSelect();
+                    spec.dst_sel = sharp.DstSelect();
                     spec.num_conversion = sharp.GetNumberConversion();
                 }
                 if (spec.swizzle_enable) {
@@ -168,20 +172,23 @@ struct StageSpecialization {
                 }
             });
         const bool runtime_swizzles = profile_.runtime_storage_swizzles;
-        ForEachSharp(
-            binding, images, info->images, [&](auto& spec, const auto& desc, AmdGpu::Image sharp) {
-                spec.type = sharp.GetViewType(desc.is_array);
-                spec.is_integer = AmdGpu::IsInteger(sharp.GetNumberFmt());
-                spec.is_storage = desc.is_written;
-                if (spec.is_storage) {
-                    // With runtime swizzles the shader reads it from the table.
-                    spec.dst_select = runtime_swizzles ? AmdGpu::CompMapping{} : sharp.DstSelect();
-                } else {
-                    spec.is_srgb = sharp.GetNumberFmt() == AmdGpu::NumberFormat::Srgb;
-                }
-                spec.num_conversion = sharp.GetNumberConversion();
-                spec.num_bindings = desc.NumBindings(*info);
-            });
+        ForEachSharp(binding, images, info->images,
+                     [&](auto& spec, const auto& desc, AmdGpu::Image sharp) {
+                         spec.type = sharp.GetViewType(desc.is_array);
+                         spec.is_integer = AmdGpu::IsInteger(sharp.GetNumberFmt());
+                         spec.is_storage = desc.is_written;
+                         if (spec.is_storage) {
+                             // With runtime swizzles the shader reads them from the table.
+                             if (!runtime_swizzles) {
+                                 spec.data_format = AmdGpu::DataFormat(sharp.data_format);
+                                 spec.dst_sel = sharp.DstSelect();
+                             }
+                         } else {
+                             spec.is_srgb = sharp.GetNumberFmt() == AmdGpu::NumberFormat::Srgb;
+                         }
+                         spec.num_conversion = sharp.GetNumberConversion();
+                         spec.num_bindings = desc.NumBindings(*info);
+                     });
         ForEachSharp(binding, fmasks, info->fmasks,
                      [](auto& spec, const auto& desc, AmdGpu::Image sharp) {
                          spec.width = sharp.width;

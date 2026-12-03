@@ -117,7 +117,8 @@ public:
             return desc.sharp_fetch == existing.sharp_fetch && desc.is_array == existing.is_array &&
                    desc.mip_fallback_mode == existing.mip_fallback_mode &&
                    desc.constant_mip_index == existing.constant_mip_index &&
-                   desc.post_op == existing.post_op;
+                   desc.post_op == existing.post_op &&
+                   desc.post_op_dw1_mask == existing.post_op_dw1_mask;
         })};
         auto& image = image_resources[index];
         image.is_atomic |= desc.is_atomic;
@@ -379,6 +380,9 @@ void PatchImageSharp(const ResourceDiscovery& resource, Info& info, Descriptors&
         .guess_type = inst_info.is_array          ? AmdGpu::ImageType::Color2DArray
                       : UsesCubeCoordinates(inst) ? AmdGpu::ImageType::Cube
                                                   : AmdGpu::ImageType::Color2D,
+        .post_op_dw1_mask = resource.sharps[0].post_op == SharpFetchPostOp::BitwiseAndDw1WithImm
+                                ? resource.sharps[0].post_op_data.dw1_mask
+                                : 0u,
     };
     if (info.guess_state) {
         if (const auto reflected = ReflectedImageType(image_res.sharp_fetch, info)) {
@@ -1074,17 +1078,18 @@ void PatchImageArgs(IR::Inst& inst, Info& info, const Profile& profile) {
     const auto ms = has_ms ? IR::U32{arg} : IR::U32{};
 
     const auto is_storage = image_res.is_written;
+    const bool is_integer = AmdGpu::IsInteger(image.GetNumberFmt());
     if (inst.GetOpcode() == IR::Opcode::ImageRead) {
-        auto texel = ir.ImageRead(image_handle, coords, lod, ms, inst_info);
+        const auto texel = ir.ImageRead(image_handle, coords, lod, ms, inst_info);
+        auto converted = ApplyReadNumberConversionVec4(ir, texel, image.GetNumberConversion());
         if (is_storage && profile.runtime_storage_swizzles) {
             // The swizzle comes from the stage's table.
-            texel = ApplyRuntimeSwizzle(ir, texel, ir.ImageSwizzle(ir.Imm32(binding_index)), 0);
+            converted =
+                ApplyRuntimeSwizzle(ir, converted, ir.ImageSwizzle(ir.Imm32(binding_index)), 0);
         } else if (is_storage) {
             // Storage image requires shader swizzle.
-            texel = ApplySwizzle(ir, texel, image.DstSelect());
+            converted = ApplySwizzle(ir, converted, image.LoadSwizzle(), is_integer);
         }
-        const auto converted =
-            ApplyReadNumberConversionVec4(ir, texel, image.GetNumberConversion());
         inst.ReplaceUsesWith(converted);
     } else {
         inst.SetArg(1, coords);
@@ -1095,10 +1100,10 @@ void PatchImageArgs(IR::Inst& inst, Info& info, const Profile& profile) {
             auto texel = inst.Arg(4);
             if (is_storage && profile.runtime_storage_swizzles) {
                 texel = ApplyRuntimeSwizzle(ir, texel, ir.ImageSwizzle(ir.Imm32(binding_index)),
-                                            ImageSwizzleInverseShift);
+                                            ImageSwizzleStoreShift);
             } else if (is_storage) {
                 // Storage image requires shader swizzle.
-                texel = ApplySwizzle(ir, texel, image.DstSelect().Inverse());
+                texel = ApplySwizzle(ir, texel, image.StoreSwizzle(), is_integer);
             }
             const auto converted =
                 ApplyWriteNumberConversionVec4(ir, texel, image.GetNumberConversion());

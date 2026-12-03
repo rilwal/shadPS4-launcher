@@ -7,7 +7,6 @@
 #include "common/assert.h"
 #include "common/native_clock.h"
 #include "common/thread.h"
-#include "common/uint128.h"
 #include "core/cpu_patches.h"
 #include "core/libraries/kernel/kernel.h"
 #include "core/libraries/kernel/orbis_error.h"
@@ -68,21 +67,8 @@ u64 PS4_SYSV_ABI sceKernelGetProcessTimeCounterFrequency() {
     return sceKernelGetTscFrequency();
 }
 
-// Converts host TSC ticks to guest TSC ticks.
-static u64 HostToGuestTicks(u64 host_ticks) {
-#ifdef __SIZEOF_INT128__
-    const auto product = static_cast<unsigned __int128>(host_ticks) *
-                         static_cast<unsigned __int128>(Core::GetGuestTscMultiplier());
-    return static_cast<u64>(product >> Core::GuestTscMultiplierShift);
-#else
-    const u128 product = Common::Multiply64Into128(host_ticks, Core::GetGuestTscMultiplier());
-    return (product[1] << (64 - Core::GuestTscMultiplierShift)) |
-           (product[0] >> Core::GuestTscMultiplierShift);
-#endif
-}
-
 u64 PS4_SYSV_ABI sceKernelReadTsc() {
-    return HostToGuestTicks(clock->GetUptime());
+    return Core::ScaleHostTsc(clock->GetUptime());
 }
 
 static s32 posix_nanosleep_impl(const OrbisKernelTimespec* rqtp, OrbisKernelTimespec* rmtp,
@@ -530,7 +516,7 @@ void ShiftForPause(u64 host_ticks) {
     // Each base is in its own units: process time counts host ticks, the process time counter
     // counts guest ticks.
     initial_host_uptime += host_ticks;
-    initial_ptc += HostToGuestTicks(host_ticks);
+    initial_ptc += Core::ScaleHostTsc(host_ticks);
 }
 
 Common::NativeClock* GetClock() {
