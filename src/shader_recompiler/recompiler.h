@@ -45,7 +45,7 @@ enum class TranslatePhase : u32 {
     SsaRepair,
     SharedMemoryBarriers,
     DeadCode,
-    Wave64Ballots,
+    Wave64,
     HardwareIntrinsics,
     LateConstants,
     CollectInfo,

@@ -22,7 +22,6 @@ void Connect(std::vector<std::string> settings);
 [[nodiscard]] bool Active();
 
 // Once shadPS4 has loaded its config for the game: the launcher's values over it, in memory.
-// shadPS4's own trophy toasts are turned off, as the launcher shows them.
 void ApplySettings();
 
 // What shadPS4 is doing while the game boots, for the launcher's launch screen.

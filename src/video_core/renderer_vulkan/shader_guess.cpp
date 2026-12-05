@@ -158,6 +158,7 @@ std::vector<std::string> SpecDifferences(const Shader::StageSpecialization& a,
         const auto& cb = rb.hw.cs;
         check(ca.workgroup_size == cb.workgroup_size, "cs.workgroup_size");
         check(ca.tgid_enable == cb.tgid_enable, "cs.tgid_enable");
+        check(ca.tg_size_en == cb.tg_size_en, "cs.tg_size_en");
         break;
     }
     default:
@@ -497,6 +498,7 @@ void FillRuntimeInfo(const ShaderHost& host, Shader::RuntimeInfo& info, HwStage 
                                      cs_pgm.num_thread_z.full};
         info.hw.cs.tgid_enable = {cs_pgm.IsTgidEnabled(0), cs_pgm.IsTgidEnabled(1),
                                   cs_pgm.IsTgidEnabled(2)};
+        info.hw.cs.tg_size_en = cs_pgm.settings.tg_size_enable;
         info.hw.cs.shared_memory_size = cs_pgm.SharedMemSize();
         break;
     }
@@ -1010,6 +1012,7 @@ std::optional<Shader::RuntimeInfo> GuessRuntimeInfo(const ShaderHost& host, HwSt
         }
         info.hw.cs.tgid_enable = {bool(cs.tgid_enable & 1), bool(cs.tgid_enable & 2),
                                   bool(cs.tgid_enable & 4)};
+        info.hw.cs.tg_size_en = cs.tg_size_enable;
         info.hw.cs.shared_memory_size = cs.lds_dwords * 128 * 4;
         return info;
     }
