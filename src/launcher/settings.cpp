@@ -17,6 +17,7 @@
 #include "core/devtools/layer.h"
 #include "core/emulator_settings.h"
 #include "core/libraries/audio/audioout.h"
+#include "core/libraries/ime/ime_kb_language.h"
 #include "input/input_handler.h"
 #include "launcher/settings.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
@@ -568,6 +569,14 @@ const std::vector<Entry>& Entries() {
             [](const std::filesystem::path& dir) { EmulatorSettings.SetFontsDir(dir); });
         fonts.runner = true;
         e.push_back(std::move(fonts));
+        auto dictionaries = Folder(
+            "ime-dictionary-dir", "IME dictionaries", "System files",
+            "The preinst/priv/ime/dic folder from your PS4's system software, for typing Japanese "
+            "and Chinese with conversion on shadPS4's own keyboard.",
+            [] { return EmulatorSettings.GetImeDictionaryDir(); },
+            [](const std::filesystem::path& dir) { EmulatorSettings.SetImeDictionaryDir(dir); });
+        dictionaries.runner = true;
+        e.push_back(std::move(dictionaries));
 
         // Audio
         e.push_back(Live(Steps(
@@ -599,6 +608,36 @@ const std::vector<Entry>& Entries() {
             "Pass the controller's gyro and accelerometer to games.",
             [] { return EmulatorSettings.IsMotionControlsEnabled(); },
             [](bool v) { EmulatorSettings.SetMotionControlsEnabled(v, G); }));
+        // shadPS4's own keyboard, used when the launcher's can't take a game's text input
+        e.push_back(Live(Toggle(
+                             "ime-direct-input", "Type with a PC keyboard", "Controls",
+                             "Let a PC keyboard edit the text in shadPS4's own on-screen "
+                             "keyboard, where the game allows it.",
+                             [] { return EmulatorSettings.IsImeDirectInput(); },
+                             [](bool v) { EmulatorSettings.SetImeDirectInput(v, G); }),
+                         Nothing));
+        {
+            // Picks between keyboards of the same language, such as Japanese QWERTY or Gojuon
+            static constexpr char AUTOMATIC[] = "automatic";
+            Options layouts{{AUTOMATIC, "Automatic"}};
+            for (const auto& profile : Libraries::Ime::GetImeKeyboardLanguageProfiles()) {
+                layouts.emplace_back(profile.name, profile.GetDisplayName());
+            }
+            e.push_back(Live(
+                Choice(
+                    "ime-keyboard-layout", "Keyboard layout", "Controls",
+                    "The layout shadPS4's own on-screen keyboard starts with, when the console "
+                    "language has more than one.",
+                    std::move(layouts),
+                    [] {
+                        const auto layout = EmulatorSettings.GetImeKeyboardLayout();
+                        return layout.empty() ? std::string{AUTOMATIC} : layout;
+                    },
+                    [](const std::string& value) {
+                        EmulatorSettings.SetImeKeyboardLayout(value == AUTOMATIC ? "" : value, G);
+                    }),
+                Nothing));
+        }
         e.push_back(Live(Toggle(
                              "background-input", "Input in the background", "Controls",
                              "Keep reading the controller while the game window isn't focused.",
