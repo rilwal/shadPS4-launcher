@@ -617,17 +617,24 @@ const std::vector<Entry>& Entries() {
                              [](bool v) { EmulatorSettings.SetImeDirectInput(v, G); }),
                          Nothing));
         {
-            // Picks between keyboards of the same language, such as Japanese QWERTY or Gojuon
+            // Picks between keyboards of the same language, such as Japanese QWERTY or Gojuon:
+            // only a language with more than one keyboard has a choice to make
             static constexpr char AUTOMATIC[] = "automatic";
             Options layouts{{AUTOMATIC, "Automatic"}};
-            for (const auto& profile : Libraries::Ime::GetImeKeyboardLanguageProfiles()) {
-                layouts.emplace_back(profile.name, profile.GetDisplayName());
+            const auto profiles = Libraries::Ime::GetImeKeyboardLanguageProfiles();
+            for (const auto& profile : profiles) {
+                if (std::ranges::count(profiles, profile.language,
+                                       &Libraries::Ime::ImeKbLanguageProfile::language) > 1) {
+                    layouts.emplace_back(profile.name, profile.GetDisplayName());
+                }
             }
             e.push_back(Live(
                 Choice(
                     "ime-keyboard-layout", "Keyboard layout", "Controls",
-                    "The layout shadPS4's own on-screen keyboard starts with, when the console "
-                    "language has more than one.",
+                    "The keyboard shadPS4's own on-screen keyboard starts with when the console "
+                    "language has more than one (Japanese, Traditional Chinese). A keyboard "
+                    "picked in the on-screen keyboard itself is remembered for each user and "
+                    "comes first.",
                     std::move(layouts),
                     [] {
                         const auto layout = EmulatorSettings.GetImeKeyboardLayout();
