@@ -6,6 +6,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_set>
+#include <vector>
 #include <boost/container/small_vector.hpp>
 #include "common/alignment.h"
 #include "common/assert.h"
@@ -42,6 +43,18 @@ static void* AllocateHostTls(size_t size) {
 
 void IncrementTlsGeneration() {
     ++g_tls_generation;
+}
+
+// The generation at which each TLS module index was last unloaded. Indices are reused, so a
+// thread whose DTV is older than this still holds the old module's block at that index, whichever
+// module has it now. Guarded by sx_bind.
+static std::vector<u32> g_tls_unload_generation;
+
+void NoteTlsModuleUnloaded(u32 modid) {
+    if (g_tls_unload_generation.size() <= modid) {
+        g_tls_unload_generation.resize(modid + 1);
+    }
+    g_tls_unload_generation[modid] = ++g_tls_generation;
 }
 
 static void* AllocateTls(Core::DynlibsInfo& dl, bool is_primary) {
@@ -194,6 +207,7 @@ void* PS4_SYSV_ABI TlsGetAddr(TlsIndex* index) {
     if (dtv_table[0].counter != tls_generation) {
         // Generation counter changed, a dynamic module was either loaded or unloaded.
         const u32 old_num_dtvs = dtv_table[1].counter;
+        const u32 dtv_generation = dtv_table[0].counter;
         for (u32 i = 1; i <= old_num_dtvs; ++i) {
             u8* ptr = dtv_table[i + 1].pointer;
             if (!ptr) {
@@ -201,7 +215,9 @@ void* PS4_SYSV_ABI TlsGetAddr(TlsIndex* index) {
             }
             const bool still_loaded = std::ranges::any_of(
                 dl.objects, [i](const Core::LibraryInfo& obj) { return obj.tls.modid == i; });
-            if (!still_loaded) {
+            const bool unloaded_since =
+                i < g_tls_unload_generation.size() && g_tls_unload_generation[i] > dtv_generation;
+            if (!still_loaded || unloaded_since) {
                 stale_blocks.push_back(ptr);
                 dtv_table[i + 1].pointer = nullptr;
             }

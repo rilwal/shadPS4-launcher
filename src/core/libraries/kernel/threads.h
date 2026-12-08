@@ -70,4 +70,9 @@ void InitializePrimaryThread(Core::NativeThread& native_thread, VAddr stack_star
 void InitializePrimaryThreadTls();
 void IncrementTlsGeneration();
 
+/// Called with sx_bind held when a module with TLS leaves the object list: bumps the TLS
+/// generation and remembers it for the module's index, so threads drop blocks they still hold for
+/// that index even if another module has taken it since.
+void NoteTlsModuleUnloaded(u32 modid);
+
 } // namespace Libraries::Kernel

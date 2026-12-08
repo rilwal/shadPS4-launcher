@@ -209,6 +209,9 @@ void DynlibsInfo::UnloadObject(LibraryInfo& root) {
             RemoveFromObjList(list_main, lib);
             objects.unlink_after(previous);
             --obj_count;
+            if (lib->tls.modid != 0) {
+                Libraries::Kernel::NoteTlsModuleUnloaded(lib->tls.modid);
+            }
             ObjFree(lib);
         } else {
             previous = lib;
