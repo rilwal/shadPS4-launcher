@@ -4,9 +4,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <unordered_set>
+#include <boost/container/small_vector.hpp>
 #include "common/alignment.h"
 #include "common/assert.h"
+#include "common/scope_exit.h"
 #include "core/kernel/dynlib.h"
 #include "core/libraries/kernel/memory.h"
 #include "core/libraries/kernel/threads/pthread.h"
@@ -160,6 +163,14 @@ void* PS4_SYSV_ABI TlsGetAddr(TlsIndex* index) {
     auto& dl = Core::CurProc().p_dynlib;
     const auto module_index = index->ti_module;
     const auto offset = index->ti_offset;
+    // Blocks of unloaded modules, freed once sx_bind is released (SCOPE_EXIT runs after lk's
+    // destructor): heap_free is guest code too, see below.
+    boost::container::small_vector<u8*, 4> stale_blocks;
+    SCOPE_EXIT {
+        for (u8* block : stale_blocks) {
+            FreeTls(dl, block);
+        }
+    };
     std::unique_lock lk{dl.sx_bind};
 
     if (module_index == 0 || module_index > dl.tls_max) {
@@ -191,7 +202,7 @@ void* PS4_SYSV_ABI TlsGetAddr(TlsIndex* index) {
             const bool still_loaded = std::ranges::any_of(
                 dl.objects, [i](const Core::LibraryInfo& obj) { return obj.tls.modid == i; });
             if (!still_loaded) {
-                FreeTls(dl, ptr);
+                stale_blocks.push_back(ptr);
                 dtv_table[i + 1].pointer = nullptr;
             }
         }
@@ -216,6 +227,7 @@ void* PS4_SYSV_ABI TlsGetAddr(TlsIndex* index) {
     }
     // LibraryInfo was just loaded by above code. Allocate TLS block for it.
     const u32 image_size = module->tls.image_size;
+    const std::string module_name = module->name;
     const auto malloc_fn = dl.heap_api ? dl.heap_api->heap_malloc : nullptr;
     // The game's heap is guest code, which may wait for locks of its own: called with sx_bind
     // held, a thread holding one of those and waiting for sx_bind would never let it go.
@@ -227,15 +239,15 @@ void* PS4_SYSV_ABI TlsGetAddr(TlsIndex* index) {
             // Seen with libc.prx's own block (Bloodborne, ThinLTO builds): the game's heap
             // returned null for 1184 bytes. The block works the same anywhere in memory.
             LOG_WARNING(Core_Linker,
-                        "The game's heap returned null for the TLS block of module {} ({} bytes); "
-                        "allocating it on the host",
-                        module_index, image_size);
+                        "The game's heap returned null for the TLS block of {} (index {}, {} "
+                        "bytes); allocating it on the host",
+                        module_name, module_index, image_size);
         }
     }
     if (!dest) {
         dest = reinterpret_cast<u8*>(AllocateHostTls(image_size));
-        ASSERT_MSG(dest, "Allocating the TLS block of module {} ({} bytes) failed", module_index,
-                   image_size);
+        ASSERT_MSG(dest, "Allocating the TLS block of {} (index {}, {} bytes) failed", module_name,
+                   module_index, image_size);
     }
     lk.lock();
     // The game's heap may have loaded or unloaded modules meanwhile, which can replace this
