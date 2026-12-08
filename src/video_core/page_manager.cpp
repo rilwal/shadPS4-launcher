@@ -18,7 +18,7 @@
 #include "common/thread.h"
 #include "core/emulator_settings.h"
 #include "core/fault_load.h"
-#include "core/memory/kernel.h"
+#include "core/kernel/kernel.h"
 #include "core/signals.h"
 #include "video_core/page_manager.h"
 #include "video_core/perf_stats.h"
