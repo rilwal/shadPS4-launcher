@@ -299,7 +299,6 @@ void ApplySettings() {
             LOG_INFO(Frontend, "Launcher: {} = {}", key, value.value_or("(default)"));
         }
     }
-    EmulatorSettings.SetTrophyPopupDisabled(true, true);
 }
 
 void Booting(const char* what) {

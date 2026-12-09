@@ -106,8 +106,8 @@ std::vector<std::string> SpecDifferences(const Shader::StageSpecialization& a,
         for (u32 i = 0; i < Shader::MaxColorBuffers; ++i) {
             const auto& ca = fa.color_buffers[i];
             const auto& cb = fb.color_buffers[i];
-            check(ca.data_format == cb.data_format && ca.num_format == cb.num_format,
-                  "fs.cb{}.format", i);
+            check(ca.num_class == cb.num_class, "fs.cb{}.num_class", i);
+            check(ca.needs_unorm_fixup == cb.needs_unorm_fixup, "fs.cb{}.needs_unorm_fixup", i);
             check(ca.num_conversion == cb.num_conversion, "fs.cb{}.num_conversion", i);
             check(ca.export_format == cb.export_format, "fs.cb{}.export_format", i);
             check(ca.blend_self_scale == cb.blend_self_scale, "fs.cb{}.blend_self_scale", i);
@@ -158,6 +158,7 @@ std::vector<std::string> SpecDifferences(const Shader::StageSpecialization& a,
         const auto& cb = rb.hw.cs;
         check(ca.workgroup_size == cb.workgroup_size, "cs.workgroup_size");
         check(ca.tgid_enable == cb.tgid_enable, "cs.tgid_enable");
+        check(ca.tg_size_en == cb.tg_size_en, "cs.tg_size_en");
         break;
     }
     default:
@@ -170,7 +171,8 @@ std::vector<std::string> SpecDifferences(const Shader::StageSpecialization& a,
         const auto& y = b.vs_attribs[i];
         check(x.divisor == y.divisor, "attr{}.divisor", i);
         check(x.num_class == y.num_class, "attr{}.num_class", i);
-        check(x.dst_select == y.dst_select, "attr{}.dst_select", i);
+        check(x.data_format == y.data_format, "attr{}.data_format", i);
+        check(x.dst_sel == y.dst_sel, "attr{}.dst_sel", i);
         check(x.runtime_format == y.runtime_format, "attr{}.runtime_format", i);
     }
     check(a.vs_attribs.size() == b.vs_attribs.size(), "attr.count");
@@ -192,7 +194,7 @@ std::vector<std::string> SpecDifferences(const Shader::StageSpecialization& a,
         if (x.is_formatted && y.is_formatted && !x.runtime_format && !y.runtime_format) {
             check(x.data_format == y.data_format && x.num_format == y.num_format, "buf{}.format",
                   i);
-            check(x.dst_select == y.dst_select, "buf{}.dst_select", i);
+            check(x.dst_sel == y.dst_sel, "buf{}.dst_sel", i);
             check(x.num_conversion == y.num_conversion, "buf{}.num_conversion", i);
         }
         check(x.swizzle_enable == y.swizzle_enable, "buf{}.swizzle_enable", i);
@@ -216,7 +218,8 @@ std::vector<std::string> SpecDifferences(const Shader::StageSpecialization& a,
         check(x.is_integer == y.is_integer, "img{}.is_integer", i);
         check(x.is_storage == y.is_storage, "img{}.is_storage", i);
         check(x.is_srgb == y.is_srgb, "img{}.is_srgb", i);
-        check(x.dst_select == y.dst_select, "img{}.dst_select", i);
+        check(x.data_format == y.data_format, "img{}.data_format", i);
+        check(x.dst_sel == y.dst_sel, "img{}.dst_sel", i);
         check(x.num_conversion == y.num_conversion, "img{}.num_conversion", i);
         check(x.num_bindings == y.num_bindings, "img{}.num_bindings", i);
     }
@@ -282,17 +285,16 @@ u32 MapOutputs(std::span<Shader::OutputMap, 3> outputs, const AmdGpu::VsOutputCo
 /// The render target a pixel shader is taken to export to where nothing says what's bound:
 /// 8-bit unorm in RGBA order. Used for guesses, and with run-time target swizzles for exported
 /// locations the draw leaves unbound, so that the two agree.
-Shader::PsColorBuffer UnboundTarget(AmdGpu::ShaderExportFormat export_format) {
-    Shader::PsColorBuffer target{
-        .data_format = AmdGpu::DataFormat::Format8_8_8_8,
-        .num_format = AmdGpu::NumberFormat::Unorm,
-        .num_conversion = AmdGpu::NumberConversion::None,
-        .export_format = export_format,
+Shader::PsColorBuffer UnboundTarget(const Shader::Profile& profile,
+                                    AmdGpu::ShaderExportFormat export_format) {
+    return Shader::PsColorBuffer{
+        .swizzle = AmdGpu::IdentityMapping.raw,
+        .num_class = u16(AmdGpu::NumberClass::Float),
+        .num_conversion = u16(AmdGpu::NumberConversion::None),
+        .export_format = u16(export_format),
         .blend_self_scale = 0,
+        .needs_unorm_fixup = profile.needs_unorm_fixup,
     };
-    target.swizzle.array = {AmdGpu::CompSwizzle::Red, AmdGpu::CompSwizzle::Green,
-                            AmdGpu::CompSwizzle::Blue, AmdGpu::CompSwizzle::Alpha};
-    return target;
 }
 
 void FillRuntimeInfo(const ShaderHost& host, Shader::RuntimeInfo& info, HwStage stage,
@@ -452,14 +454,17 @@ void FillRuntimeInfo(const ShaderHost& host, Shader::RuntimeInfo& info, HwStage 
             if (host.profile->runtime_target_swizzles && !info.hw.fs.dual_source_blending) {
                 // The shader exports what its export format says whatever the draw binds;
                 // exports to a location without an attachment are dropped.
-                target.export_format = regs.color_export_format.GetFormat(i);
+                const auto export_format = regs.color_export_format.GetFormat(i);
+                target.export_format = u16(export_format);
                 // An exported location the draw leaves unbound takes the same stand-in as a
                 // guess: its exports are dropped either way.
-                if (target.export_format == AmdGpu::ShaderExportFormat::Zero) {
+                if (export_format == AmdGpu::ShaderExportFormat::Zero) {
                     // Not exported to, so what's bound there doesn't reach the code.
                     target = {};
-                } else if (target.data_format == AmdGpu::DataFormat::FormatInvalid) {
-                    target = UnboundTarget(target.export_format);
+                } else if (target.swizzle == 0) {
+                    // FillColorBuffers leaves unbound targets zero, and a bound target's
+                    // swizzle always selects a channel.
+                    target = UnboundTarget(*host.profile, export_format);
                 }
             }
             info.hw.fs.color_buffers[i] = host.profile->fewer_shader_variants
@@ -493,6 +498,7 @@ void FillRuntimeInfo(const ShaderHost& host, Shader::RuntimeInfo& info, HwStage 
                                      cs_pgm.num_thread_z.full};
         info.hw.cs.tgid_enable = {cs_pgm.IsTgidEnabled(0), cs_pgm.IsTgidEnabled(1),
                                   cs_pgm.IsTgidEnabled(2)};
+        info.hw.cs.tg_size_en = cs_pgm.settings.tg_size_enable;
         info.hw.cs.shared_memory_size = cs_pgm.SharedMemSize();
         break;
     }
@@ -546,7 +552,9 @@ void FillRuntimeInfo(const ShaderHost& host, Shader::RuntimeInfo& info, HwStage 
     }
 }
 
-void FillColorBuffers(const AmdGpu::Regs& regs, ColorBuffers& color_buffers) {
+void FillColorBuffers(const Shader::Profile& profile, const AmdGpu::Regs& regs,
+                      ColorBuffers& color_buffers) {
+    color_buffers = {};
     if (regs.color_control.mode == AmdGpu::ColorControl::OperationMode::Disable) {
         return;
     }
@@ -559,20 +567,26 @@ void FillColorBuffers(const AmdGpu::Regs& regs, ColorBuffers& color_buffers) {
         }
 
         // Fill color target information
-        auto& color_buffer = color_buffers[cb];
-        color_buffer.data_format = col_buf.GetDataFmt();
-        color_buffer.num_format = col_buf.GetNumberFmt();
-        color_buffer.num_conversion = col_buf.GetNumberConversion();
-        color_buffer.export_format = regs.color_export_format.GetFormat(cb);
-        color_buffer.swizzle = col_buf.Swizzle();
-
-        const auto& bc = regs.blend_control[cb];
-        color_buffer.blend_self_scale =
-            bc.enable && !col_buf.info.blend_bypass &&
-            (bc.color_func == AmdGpu::BlendControl::BlendFunc::Min ||
-             bc.color_func == AmdGpu::BlendControl::BlendFunc::Max) &&
-            bc.color_src_factor == AmdGpu::BlendControl::BlendFactor::SrcColor &&
-            bc.color_dst_factor == AmdGpu::BlendControl::BlendFactor::DstColor;
+        const auto data_format = col_buf.GetDataFmt();
+        const auto num_format = col_buf.GetNumberFmt();
+        // Metal seems to have an issue where 8-bit unorm/snorm/sRGB outputs to render target
+        // need a bias applied to round correctly; detect and set the flag for that here.
+        const bool needs_unorm_fixup = profile.needs_unorm_fixup &&
+                                       (num_format == AmdGpu::NumberFormat::Unorm ||
+                                        num_format == AmdGpu::NumberFormat::Snorm ||
+                                        num_format == AmdGpu::NumberFormat::Srgb) &&
+                                       (data_format == AmdGpu::DataFormat::Format8 ||
+                                        data_format == AmdGpu::DataFormat::Format8_8 ||
+                                        data_format == AmdGpu::DataFormat::Format8_8_8_8);
+        color_buffers[cb] = Shader::PsColorBuffer{
+            .swizzle = col_buf.Swizzle().raw,
+            .num_class = u16(AmdGpu::GetNumberClass(num_format)),
+            .num_conversion = u16(col_buf.GetNumberConversion()),
+            .export_format = u16(regs.color_export_format.GetFormat(cb)),
+            .blend_self_scale =
+                !col_buf.info.blend_bypass && regs.blend_control[cb].NeedsSelfScale(),
+            .needs_unorm_fixup = needs_unorm_fixup,
+        };
     }
 }
 
@@ -583,27 +597,13 @@ void FillColorBuffers(const AmdGpu::Regs& regs, ColorBuffers& color_buffers) {
 Shader::PsColorBuffer ShaderColorBuffer(const Shader::Profile& profile,
                                         const Shader::PsColorBuffer& target) {
     Shader::PsColorBuffer buffer = target;
-    if (!profile.needs_unorm_fixup) {
-        // The fix-up is the only use of the exact format.
-        buffer.data_format = AmdGpu::DataFormat::FormatInvalid;
-        switch (AmdGpu::GetNumberClass(target.num_format)) {
-        case AmdGpu::NumberClass::Float:
-            buffer.num_format = AmdGpu::NumberFormat::Float;
-            break;
-        case AmdGpu::NumberClass::Sint:
-            buffer.num_format = AmdGpu::NumberFormat::Sint;
-            break;
-        case AmdGpu::NumberClass::Uint:
-            buffer.num_format = AmdGpu::NumberFormat::Uint;
-            break;
-        }
-    }
+    const AmdGpu::CompMapping swizzle{.raw = target.swizzle};
+    AmdGpu::CompMapping order{};
     for (u32 i = 0; i < 4; ++i) {
         // With runtime target swizzles the shader reads the order from the stage table.
-        const u32 component = profile.runtime_target_swizzles ? i : target.swizzle.Map(i);
-        buffer.swizzle.array[i] =
-            static_cast<AmdGpu::CompSwizzle>(u32(AmdGpu::CompSwizzle::Red) + component);
+        order.Set(i, AmdGpu::Channel(profile.runtime_target_swizzles ? i : swizzle.Map(i)));
     }
+    buffer.swizzle = order.raw;
     return buffer;
 }
 
@@ -790,7 +790,7 @@ std::optional<RecordedDrawState> ParseDrawState(const ShaderHost& host, std::spa
         state.vertex_buffers.push_back(buffer);
     }
     ColorBuffers color_buffers{};
-    FillColorBuffers(*regs, color_buffers);
+    FillColorBuffers(*host.profile, *regs, color_buffers);
     FillRuntimeInfo(host, state.runtime_info, state.hw_stage, state.sw_stage, *regs, &cs_regs,
                     color_buffers, indirect, nullptr);
     return state;
@@ -960,7 +960,7 @@ std::optional<Shader::RuntimeInfo> GuessRuntimeInfo(const ShaderHost& host, HwSt
                         : Shader::PsColorBuffer{};
                 continue;
             }
-            const auto target = UnboundTarget(export_format);
+            const auto target = UnboundTarget(*host.profile, export_format);
             fs.color_buffers[i] = host.profile->fewer_shader_variants
                                       ? ShaderColorBuffer(*host.profile, target)
                                       : target;
@@ -1012,6 +1012,7 @@ std::optional<Shader::RuntimeInfo> GuessRuntimeInfo(const ShaderHost& host, HwSt
         }
         info.hw.cs.tgid_enable = {bool(cs.tgid_enable & 1), bool(cs.tgid_enable & 2),
                                   bool(cs.tgid_enable & 4)};
+        info.hw.cs.tg_size_en = cs.tg_size_enable;
         info.hw.cs.shared_memory_size = cs.lds_dwords * 128 * 4;
         return info;
     }

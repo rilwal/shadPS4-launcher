@@ -93,8 +93,8 @@ const char* TranslatePhaseName(TranslatePhase phase) {
         return "late: shared memory barriers";
     case TranslatePhase::DeadCode:
         return "late: dead code elimination";
-    case TranslatePhase::Wave64Ballots:
-        return "late: wave64 ballots";
+    case TranslatePhase::Wave64:
+        return "late: wave64 lowering";
     case TranslatePhase::HardwareIntrinsics:
         return "late: hardware intrinsics";
     case TranslatePhase::LateConstants:
@@ -297,8 +297,8 @@ IR::Program TranslateProgram(const std::span<const u32>& code, Pools& pools, Inf
     mark(TranslatePhase::SharedMemoryBarriers);
     Shader::Optimization::DeadCodeEliminationPass(program);
     mark(TranslatePhase::DeadCode);
-    Shader::Optimization::LowerWave64BallotPass(program, runtime_info, profile);
-    mark(TranslatePhase::Wave64Ballots);
+    Shader::Optimization::LowerWave64Pass(program, runtime_info, profile);
+    mark(TranslatePhase::Wave64);
     Shader::Optimization::LowerHardwareIntrinsics(program);
     mark(TranslatePhase::HardwareIntrinsics);
     Shader::Optimization::ConstantPropagationPass(program.post_order_blocks);

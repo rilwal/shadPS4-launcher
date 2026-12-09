@@ -20,7 +20,7 @@
 #include "common/logging/log.h"
 #include "common/path_util.h"
 #include "common/thread.h"
-#include "core/memory.h"
+#include "core/kernel/kernel.h"
 #include "video_core/amdgpu/regs_shader.h"
 #include "video_core/perf_stats.h"
 #include "video_core/shader_list.h"
