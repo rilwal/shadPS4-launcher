@@ -282,6 +282,8 @@ void GameController::HoldForLauncher(bool hold) {
     }
     if (hold) {
         m_frozen = VisibleLocked();
+        // Held still: the IME's gyro pointer adds this up each frame while the menu is open
+        m_frozen.angularVelocity = {};
         m_launcher_hold = true;
         return;
     }
