@@ -127,8 +127,11 @@ std::vector<fs::path> SplitFolders(std::string_view text, bool path_separators) 
 // {game_dir}, {boot} and {title_id} in a per-game argument, as the launcher substitutes them
 std::string Substitute(std::string arg, const fs::path& root, const std::string& title_id) {
     const std::string dir = Common::FS::PathToUTF8String(root);
-    const std::string boot =
-        fs::is_directory(root) ? Common::FS::PathToUTF8String(root / "eboot.bin") : dir;
+    // A folder without eboot.bin (a gdk/gpk title's eboot2.bin) boots as the folder itself
+    std::error_code ec;
+    const std::string boot = fs::is_regular_file(root / "eboot.bin", ec)
+                                 ? Common::FS::PathToUTF8String(root / "eboot.bin")
+                                 : dir;
     for (const auto& [from, to] :
          {std::pair<std::string_view, const std::string&>{"{game_dir}", dir},
           {"{boot}", boot},

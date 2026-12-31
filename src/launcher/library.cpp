@@ -56,9 +56,21 @@ bool HasGameFile(const fs::path& root, std::string_view rel) {
 bool IsGameRoot(const fs::path& path) {
     std::error_code ec;
     if (fs::is_directory(path, ec)) {
-        // gdk/gpk titles boot eboot2.bin, which can come from their update
-        return fs::is_regular_file(path / "sce_sys" / "param.sfo", ec) &&
-               (fs::is_regular_file(path / "eboot.bin", ec) || HasGameFile(path, "eboot2.bin"));
+        const fs::path sfo_path = path / "sce_sys" / "param.sfo";
+        if (!fs::is_regular_file(sfo_path, ec)) {
+            return false;
+        }
+        if (fs::is_regular_file(path / "eboot.bin", ec)) {
+            return true;
+        }
+        // gdk/gpk titles boot eboot2.bin instead, which can come from their update
+        PSF sfo;
+        if (!sfo.Open(sfo_path)) {
+            return false;
+        }
+        const auto category = sfo.GetString("CATEGORY");
+        return category.has_value() && (*category == "gdk" || *category == "gpk") &&
+               HasGameFile(path, "eboot2.bin");
     }
     return Core::FileSys::IsZArchiveFile(path) &&
            Core::FileSys::ReadGameFile(path, "sce_sys/param.sfo").has_value();
