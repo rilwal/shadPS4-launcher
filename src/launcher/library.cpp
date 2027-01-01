@@ -23,16 +23,6 @@ bool IsOverlay(const fs::path& path) {
     return Core::FileSys::BaseGameFromOverlay(path).has_value();
 }
 
-bool IsGameRoot(const fs::path& path) {
-    std::error_code ec;
-    if (fs::is_directory(path, ec)) {
-        return fs::is_regular_file(path / "sce_sys" / "param.sfo", ec) &&
-               fs::is_regular_file(path / "eboot.bin", ec);
-    }
-    return Core::FileSys::IsZArchiveFile(path) &&
-           Core::FileSys::ReadGameFile(path, "sce_sys/param.sfo").has_value();
-}
-
 // A file of the game as it boots: from its update if that has it
 std::optional<fs::path> GameFile(const fs::path& root, std::string_view rel) {
     const auto stem = Core::FileSys::StripZArchiveExtension(root);
@@ -45,6 +35,45 @@ std::optional<fs::path> GameFile(const fs::path& root, std::string_view rel) {
         }
     }
     return Core::FileSys::ResolveGameFilePath(root, rel);
+}
+
+// Whether the game as it boots has a file, without extracting it from an archive
+bool HasGameFile(const fs::path& root, std::string_view rel) {
+    const auto stem = Core::FileSys::StripZArchiveExtension(root);
+    for (const auto suffix : {"-UPDATE", "-patch"}) {
+        if (const auto overlay =
+                Core::FileSys::ResolveGameRoot(Core::FileSys::OverlayPath(stem, suffix))) {
+            if (const auto backend = Core::FileSys::OpenGameBackend(*overlay);
+                backend && backend->Exists(rel)) {
+                return true;
+            }
+        }
+    }
+    const auto backend = Core::FileSys::OpenGameBackend(root);
+    return backend && backend->Exists(rel);
+}
+
+bool IsGameRoot(const fs::path& path) {
+    std::error_code ec;
+    if (fs::is_directory(path, ec)) {
+        const fs::path sfo_path = path / "sce_sys" / "param.sfo";
+        if (!fs::is_regular_file(sfo_path, ec)) {
+            return false;
+        }
+        if (fs::is_regular_file(path / "eboot.bin", ec)) {
+            return true;
+        }
+        // gdk/gpk titles boot eboot2.bin instead, which can come from their update
+        PSF sfo;
+        if (!sfo.Open(sfo_path)) {
+            return false;
+        }
+        const auto category = sfo.GetString("CATEGORY");
+        return category.has_value() && (*category == "gdk" || *category == "gpk") &&
+               HasGameFile(path, "eboot2.bin");
+    }
+    return Core::FileSys::IsZArchiveFile(path) &&
+           Core::FileSys::ReadGameFile(path, "sce_sys/param.sfo").has_value();
 }
 
 std::optional<Game> ReadGame(const fs::path& root) {
