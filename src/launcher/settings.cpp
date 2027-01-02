@@ -85,6 +85,23 @@ void RefreshUpscaling() {
 std::mutex g_loaded_mutex;
 std::map<std::string, std::string, std::less<>> g_loaded;
 
+// Which settings the player's other devices can share: how games should run, and the player's
+// taste. The rest depend on this machine: its speed, driver, display, sound and folders.
+constexpr std::array SHARED = std::to_array<std::string_view>({
+    "splash",
+    "hide-cursor",
+    "readbacks",
+    "fault-load-emulation",
+    "readback-linear-images",
+    "direct-memory-access",
+    "copy-gpu-buffers",
+    "neo",
+    "network",
+    "console-language",
+    "circle-enter",
+    "ime-keyboard-layout",
+});
+
 constexpr char NEXT_BOOT[] = " Takes effect when the game next starts.";
 
 std::optional<long> ParseNumber(std::string_view text) {
@@ -678,6 +695,7 @@ std::vector<Row> Rows() {
         row.default_value = e.get();
         row.runner = e.runner;
         row.live = static_cast<bool>(e.live);
+        row.shared = std::ranges::contains(SHARED, row.key);
         if (row.kind == Row::Kind::Choice && std::ranges::none_of(row.options, [&](const auto& o) {
                 return o.first == row.default_value;
             })) {

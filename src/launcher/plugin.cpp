@@ -341,6 +341,7 @@ private:
             s.default_value = row.default_value.c_str();
             s.group = GROUP;
             s.live = row.live;
+            s.scope = row.shared ? LC_SCOPE_SHARED : LC_SCOPE_DEVICE;
             Describe(row, s, options[i], folder_pick);
             own.push_back(s);
         }
@@ -368,6 +369,7 @@ private:
             s.default_value = row.default_value.c_str();
             s.group = GROUP;
             s.live = row.live;
+            s.scope = row.shared ? LC_SCOPE_SHARED : LC_SCOPE_DEVICE;
             Describe(row, s, options[i], no_pick);
             game.push_back(s);
         }

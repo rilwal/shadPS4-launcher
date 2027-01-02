@@ -29,6 +29,8 @@ struct Row {
     bool runner = false;
     // It can change while a game runs (ApplyLive)
     bool live = false;
+    // The player's other devices can share it (lc_scope)
+    bool shared = false;
 };
 
 // Every row, in order, with defaults read from EmulatorSettings.

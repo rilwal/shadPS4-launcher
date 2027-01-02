@@ -29,7 +29,7 @@ extern "C" {
 #endif
 
 /* The plugin API version the library speaks. */
-#define LC_PLUGIN_API 7
+#define LC_PLUGIN_API 8
 
 typedef struct lc_session lc_session;
 
@@ -242,6 +242,13 @@ typedef struct lc_option {
 	const char *label;
 } lc_option;
 
+/* Whose setting it is: what suits this machine (its speed, its screen, its folders and programs), or
+   the player's taste, which their other devices can share. A path or a secret is always the device's. */
+typedef enum lc_scope {
+	LC_SCOPE_DEVICE = 0,
+	LC_SCOPE_SHARED = 1,
+} lc_scope;
+
 typedef struct lc_setting {
 	const char     *key;
 	const char     *section;
@@ -265,6 +272,8 @@ typedef struct lc_setting {
 	   `value` is the plugin's own ("Firmware 4.92", the key it has), which it changes by calling
 	   lc_settings again. */
 	bool install;
+	/* A runner's settings (lc_settings, lc_game_settings); overlay items aren't kept */
+	lc_scope scope;
 } lc_setting;
 
 /* Replaces the quick-menu items. */
