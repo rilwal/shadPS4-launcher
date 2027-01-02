@@ -270,6 +270,7 @@ static Value setting(const lc_setting& s) {
 	obj.set("label", str(s.label));
 	obj.set("help", str(s.help));
 	obj.set("kind", std::move(kind));
+	obj.set("scope", s.scope == LC_SCOPE_SHARED ? "shared" : "device");
 	obj.set("value", setting_value(s, s.value));
 	obj.set("default", setting_value(s, s.default_value));
 	return obj;

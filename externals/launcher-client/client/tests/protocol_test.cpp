@@ -307,6 +307,7 @@ static void sent() {
 	renderer.default_value = "Vulkan";
 	renderer.group         = "Emulators";
 	lc_setting vsync {};
+	vsync.scope = LC_SCOPE_SHARED;
 	vsync.key           = "Video.VSync";
 	vsync.section       = "Graphics";
 	vsync.label         = "VSync";
@@ -323,6 +324,7 @@ static void sent() {
 		const Value& first = game->find("items")->items()[0];
 		const Value& second = game->find("items")->items()[1];
 		CHECK(first.text("group") == "Emulators" && first.text("page") == "RPCS3" && !first.find("live")->as_bool());
+		CHECK(first.text("scope") == "device" && second.text("scope") == "shared");
 		CHECK(second.find("live")->as_bool() && second.find("value")->find("Bool") != nullptr);
 	}
 }
