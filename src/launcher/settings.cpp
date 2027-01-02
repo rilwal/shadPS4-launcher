@@ -95,7 +95,6 @@ constexpr std::array SHARED = std::to_array<std::string_view>({
     "readback-linear-images",
     "direct-memory-access",
     "copy-gpu-buffers",
-    "neo",
     "network",
     "console-language",
     "circle-enter",
